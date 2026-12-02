@@ -349,6 +349,12 @@ func downloadURL(url, destDir, name, userAgent string, debugHTTP bool, fb Feedba
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("install: download returned status %d", resp.StatusCode)
 	}
+	// GitLab answers with its sign-in page (HTTP 200) when the token is
+	// missing, invalid or not honored on the requested route.
+	if glClient != nil && strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/html") &&
+		!strings.HasSuffix(strings.ToLower(name), ".html") {
+		return "", fmt.Errorf("install: %s returned an HTML page instead of %s (missing or invalid token?)", req.URL.Host, name)
+	}
 
 	dest := filepath.Join(destDir, name)
 	f, err := os.Create(dest)

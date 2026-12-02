@@ -87,8 +87,43 @@ func Prepare(req *http.Request) (*http.Client, error) {
 	}
 	if s.token != "" {
 		req.Header.Set(tokenHeader, s.token)
+		rewriteArtifactURL(host, req.URL)
 	}
 	return s.client, nil
+}
+
+// artifactPathMarker separates the project path from the job in web artifact
+// URLs: <project>/-/jobs/<id>/artifacts/raw/<file>.
+const artifactPathMarker = "/-/jobs/"
+
+// rewriteArtifactURL turns a web artifact URL into its API equivalent
+// (/api/v4/projects/<project>/jobs/<id>/artifacts/<file>). GitLab ignores the
+// PRIVATE-TOKEN header on web routes and answers with the sign-in page, while
+// the API route honors it. Other URLs are left untouched.
+func rewriteArtifactURL(host string, u *url.URL) {
+	path := TrimPrefix(host, strings.TrimPrefix(u.Path, "/"))
+	project, rest, ok := strings.Cut(path, artifactPathMarker)
+	if !ok || project == "" {
+		return
+	}
+	jobID, file, ok := strings.Cut(rest, "/artifacts/raw/")
+	if !ok || jobID == "" || file == "" {
+		return
+	}
+	prefix := hostPrefix(host)
+	base := fmt.Sprintf("%s/api/v4/projects/%%s/jobs/%s/artifacts/%%s", prefix, url.PathEscape(jobID))
+	u.Path = fmt.Sprintf(base, project, file)
+	u.RawPath = fmt.Sprintf(base, url.PathEscape(project), escapeSegments(file))
+	u.RawQuery = ""
+}
+
+// escapeSegments path-escapes each segment of p, keeping the slashes.
+func escapeSegments(p string) string {
+	parts := strings.Split(p, "/")
+	for i, s := range parts {
+		parts[i] = url.PathEscape(s)
+	}
+	return strings.Join(parts, "/")
 }
 
 // LatestRelease fetches the latest release for the given "namespace/project"

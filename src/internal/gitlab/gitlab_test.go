@@ -118,6 +118,21 @@ func TestPrepare_UnknownHostGetsNoToken(t *testing.T) {
 	}
 }
 
+func TestPrepare_RewritesArtifactURLToAPI(t *testing.T) {
+	t.Setenv("TEST_GL_TOKEN", "secret")
+	Configure(&config.Config{GitLabHosts: map[string]config.GitLabHost{
+		"git.example.com": {TokenEnv: "TEST_GL_TOKEN"},
+	}})
+	req, _ := http.NewRequest(http.MethodGet, "https://git.example.com/grp/sub/proj/-/jobs/42/artifacts/raw/dist/app.exe", nil)
+	if _, err := Prepare(req); err != nil {
+		t.Fatal(err)
+	}
+	want := "https://git.example.com/api/v4/projects/grp%2Fsub%2Fproj/jobs/42/artifacts/dist/app.exe"
+	if got := req.URL.String(); got != want {
+		t.Errorf("URL = %q, want %q", got, want)
+	}
+}
+
 func TestRedirectToOtherHostDropsToken(t *testing.T) {
 	var leaked string
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
