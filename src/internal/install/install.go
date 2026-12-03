@@ -30,6 +30,10 @@ import (
 // Options controls a single install run.
 type Options struct {
 	Repo       string
+	// Alias selects one of several tools shipped by the same repo: without an
+	// explicit Match only assets whose name contains it are considered, and it
+	// replaces the repo name as the default binary name.
+	Alias      string
 	Provider   string // "github" (default), "gitlab" or "sysinternals"
 	Host       string // GitLab host (empty = gitlab.com)
 	BinDir     string
@@ -117,7 +121,7 @@ func Run(opts Options) (*Result, error) {
 		return nil, err
 	}
 
-	repoName := repoBaseName(opts.Repo)
+	repoName := toolName(opts)
 	destName := resolveDestName(opts.BinaryName, repoName)
 
 	if opts.DryRun {
@@ -253,7 +257,7 @@ func ResolveURL(opts Options) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	chosen, err := asset.Select(release.Assets, repoBaseName(opts.Repo), opts.Match, opts.PreferZip, opts.Verbose)
+	chosen, err := selectAsset(opts, release.Assets)
 	if err != nil {
 		return "", "", err
 	}
@@ -903,6 +907,38 @@ func moveFile(src, dst string) error {
 func repoBaseName(repo string) string {
 	// Last segment: GitLab projects may live in nested subgroups.
 	return repo[strings.LastIndex(repo, "/")+1:]
+}
+
+// toolName is the name of the tool being installed: the alias when there is
+// one, otherwise the last segment of the repo path.
+func toolName(opts Options) string {
+	if opts.Alias != "" {
+		return opts.Alias
+	}
+	return repoBaseName(opts.Repo)
+}
+
+// selectAsset picks the release asset for opts. Without an explicit Match, an
+// Alias first narrows the assets to those whose name contains it (case
+// insensitive); the usual OS/architecture heuristics then run on that subset.
+func selectAsset(opts Options, assets []github.Asset) (*github.Asset, error) {
+	if opts.Alias != "" && opts.Match == "" {
+		hint := strings.ToLower(opts.Alias)
+		var named []github.Asset
+		for _, a := range assets {
+			if strings.Contains(strings.ToLower(a.Name), hint) {
+				named = append(named, a)
+			}
+		}
+		if len(named) == 0 {
+			return nil, fmt.Errorf("%w: no asset name contains the alias %q (use --match to select one)", asset.ErrNoAsset, opts.Alias)
+		}
+		if opts.Verbose {
+			log.Printf("asset: alias %q → %d of %d assets", opts.Alias, len(named), len(assets))
+		}
+		assets = named
+	}
+	return asset.Select(assets, toolName(opts), opts.Match, opts.PreferZip, opts.Verbose)
 }
 
 // resolveDestName returns the final filename for the installed binary.

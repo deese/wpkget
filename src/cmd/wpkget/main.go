@@ -63,6 +63,7 @@ type globals struct {
 func trackedLookup(cfg *config.Config, g *globals, e *packages.Entry) install.Options {
 	return install.Options{
 		Repo:      e.Repo,
+		Alias:     e.Alias,
 		Provider:  e.Provider,
 		Host:      e.Host,
 		Match:     e.Match,
@@ -396,7 +397,7 @@ func handleInstall(items []installItem, binaryName, binDir string, cfg *config.C
 	var names []string
 	for _, it := range items {
 		if spec, err := parseRepoArg(it.arg, it.provider); err == nil {
-			names = append(names, spec.repo)
+			names = append(names, spec.key())
 		}
 	}
 	u := newUI(cfg, g, names, nil) // nil selects the classic output
@@ -429,13 +430,14 @@ func handleInstall(items []installItem, binaryName, binDir string, cfg *config.C
 
 		opts := install.Options{
 			Repo:           spec.repo,
+			Alias:          spec.alias,
 			Provider:       spec.provider,
 			Host:           spec.host,
 			BinDir:         effectiveBinDir,
 			BinaryName:     binaryName,
 			Match:          match,
 			All:            all,
-			ExcludeFromAll: effectiveExclude(cfg, pkgList.Get(spec.repo)),
+			ExcludeFromAll: effectiveExclude(cfg, pkgList.Get(spec.repo, spec.alias)),
 			DryRun:         g.dryRun,
 			Verbose:        g.verbose,
 			Debug:          g.debug,
@@ -443,36 +445,36 @@ func handleInstall(items []installItem, binaryName, binDir string, cfg *config.C
 			UserAgent:      cfg.UserAgent,
 			Progress:       progressOut(cfg, g),
 			Zipdown:        zd,
-			MinAge:         effectiveMinAge(cfg, g, pkgList.Get(spec.repo)),
-			PreferZip:      effectivePreferZip(cfg, pkgList.Get(spec.repo)),
+			MinAge:         effectiveMinAge(cfg, g, pkgList.Get(spec.repo, spec.alias)),
+			PreferZip:      effectivePreferZip(cfg, pkgList.Get(spec.repo, spec.alias)),
 		}
 		if u != nil {
 			opts.Feedback = u
 		}
 		result, err := install.Run(opts)
 		if err != nil {
-			fail(spec.repo, err, mapError(err))
+			fail(spec.key(), err, mapError(err))
 			continue
 		}
 
 		if g.dryRun {
 			if u != nil {
-				u.Row(ui.Result{Repo: spec.repo, New: result.Version, Status: ui.Updated, DryRun: true})
+				u.Row(ui.Result{Repo: spec.key(), New: result.Version, Status: ui.Updated, DryRun: true})
 			}
 			continue
 		}
 
-		pkgList.Upsert(spec.repo, spec.provider, spec.host, result.Version, binaryName, binDir, match, all)
+		pkgList.Upsert(spec.repo, spec.alias, spec.provider, spec.host, result.Version, binaryName, binDir, match, all)
 		if err := pkgList.Save(); err != nil {
-			log.Printf("install %s: save package list: %v", spec.repo, err)
+			log.Printf("install %s: save package list: %v", spec.key(), err)
 			code = exitGeneral
 			continue
 		}
 		if u != nil {
-			u.Row(ui.Result{Repo: spec.repo, New: result.Version, Status: ui.Updated, Size: result.Size, Dur: result.Duration})
+			u.Row(ui.Result{Repo: spec.key(), New: result.Version, Status: ui.Updated, Size: result.Size, Dur: result.Duration})
 			continue
 		}
-		fmt.Printf("installed %s %s → %s\n", spec.repo, result.Version, result.BinaryPath)
+		fmt.Printf("installed %s %s → %s\n", spec.key(), result.Version, result.BinaryPath)
 	}
 
 	if u != nil {
@@ -506,7 +508,7 @@ func handleUpdate(repos []string, cfg *config.Config, pkgList *packages.List, zd
 
 	var names, versions []string
 	for _, e := range targets {
-		names = append(names, e.Repo)
+		names = append(names, e.Key())
 		versions = append(versions, e.Version)
 	}
 	u := newUI(cfg, g, names, versions) // nil selects the classic output
@@ -518,18 +520,18 @@ func handleUpdate(repos []string, cfg *config.Config, pkgList *packages.List, zd
 	fail := func(entry packages.Entry, err error) {
 		code = mapError(err)
 		if u != nil {
-			u.Row(ui.Result{Repo: entry.Repo, Old: entry.Version, Status: ui.Failed, Err: err})
+			u.Row(ui.Result{Repo: entry.Key(), Old: entry.Version, Status: ui.Failed, Err: err})
 			return
 		}
-		log.Printf("update %s: %v", entry.Repo, err)
+		log.Printf("update %s: %v", entry.Key(), err)
 	}
 
 	for _, entry := range targets {
 		if entry.KeepVersion {
 			if u != nil {
-				u.Row(ui.Result{Repo: entry.Repo, New: entry.Version, Status: ui.Pinned})
+				u.Row(ui.Result{Repo: entry.Key(), New: entry.Version, Status: ui.Pinned})
 			} else {
-				fmt.Printf("%s is pinned, skipping\n", entry.Repo)
+				fmt.Printf("%s is pinned, skipping\n", entry.Key())
 			}
 			continue
 		}
@@ -542,18 +544,18 @@ func handleUpdate(repos []string, cfg *config.Config, pkgList *packages.List, zd
 
 		if latest == entry.Version {
 			if u != nil {
-				u.Row(ui.Result{Repo: entry.Repo, New: entry.Version, Status: ui.UpToDate})
+				u.Row(ui.Result{Repo: entry.Key(), New: entry.Version, Status: ui.UpToDate})
 			} else {
-				fmt.Printf("%s is up to date (%s)\n", entry.Repo, entry.Version)
+				fmt.Printf("%s is up to date (%s)\n", entry.Key(), entry.Version)
 			}
 			continue
 		}
 
 		// Never downgrade: a stale proxy or mirror can resolve to an older tag.
 		if isOlderVersion(latest, entry.Version) {
-			warning := fmt.Sprintf("%s: resolved %s is older than the installed %s, keeping it (stale proxy or mirror?)", entry.Repo, latest, entry.Version)
+			warning := fmt.Sprintf("%s: resolved %s is older than the installed %s, keeping it (stale proxy or mirror?)", entry.Key(), latest, entry.Version)
 			if u != nil {
-				u.Row(ui.Result{Repo: entry.Repo, New: entry.Version, Status: ui.UpToDate})
+				u.Row(ui.Result{Repo: entry.Key(), New: entry.Version, Status: ui.UpToDate})
 				u.Note(warning)
 			} else {
 				log.Printf("update %s", warning)
@@ -563,9 +565,9 @@ func handleUpdate(repos []string, cfg *config.Config, pkgList *packages.List, zd
 
 		if g.dryRun {
 			if u != nil {
-				u.Row(ui.Result{Repo: entry.Repo, Old: entry.Version, New: latest, Status: ui.Updated, DryRun: true})
+				u.Row(ui.Result{Repo: entry.Key(), Old: entry.Version, New: latest, Status: ui.Updated, DryRun: true})
 			} else {
-				fmt.Printf("dry-run: would update %s %s → %s\n", entry.Repo, entry.Version, latest)
+				fmt.Printf("dry-run: would update %s %s → %s\n", entry.Key(), entry.Version, latest)
 			}
 			continue
 		}
@@ -577,6 +579,7 @@ func handleUpdate(repos []string, cfg *config.Config, pkgList *packages.List, zd
 
 		opts := install.Options{
 			Repo:           entry.Repo,
+			Alias:          entry.Alias,
 			Provider:       entry.Provider,
 			Host:           entry.Host,
 			BinDir:         effectiveBinDir,
@@ -604,14 +607,14 @@ func handleUpdate(repos []string, cfg *config.Config, pkgList *packages.List, zd
 		}
 
 		if u != nil {
-			u.Row(ui.Result{Repo: entry.Repo, Old: entry.Version, New: result.Version, Status: ui.Updated, Size: result.Size, Dur: result.Duration})
+			u.Row(ui.Result{Repo: entry.Key(), Old: entry.Version, New: result.Version, Status: ui.Updated, Size: result.Size, Dur: result.Duration})
 		} else {
-			fmt.Printf("updated %s %s → %s (%s)\n", entry.Repo, entry.Version, result.Version, result.BinaryPath)
+			fmt.Printf("updated %s %s → %s (%s)\n", entry.Key(), entry.Version, result.Version, result.BinaryPath)
 		}
-		pkgList.Upsert(entry.Repo, entry.Provider, entry.Host, result.Version, entry.BinaryName, entry.BinDir, entry.Match, entry.All)
+		pkgList.Upsert(entry.Repo, entry.Alias, entry.Provider, entry.Host, result.Version, entry.BinaryName, entry.BinDir, entry.Match, entry.All)
 		// Save after each package so an interruption (e.g. Ctrl+C) keeps the progress made so far.
 		if err := pkgList.Save(); err != nil {
-			log.Printf("update %s: save package list: %v", entry.Repo, err)
+			log.Printf("update %s: save package list: %v", entry.Key(), err)
 			code = exitGeneral
 		}
 	}
@@ -632,7 +635,7 @@ func findTracked(pkgList *packages.List, arg string) (*packages.Entry, error) {
 	isURL := strings.HasPrefix(arg, "https://") || strings.HasPrefix(arg, "http://")
 	for i := range pkgList.Packages {
 		e := &pkgList.Packages[i]
-		if e.Repo == spec.repo && (!isURL || e.Host == spec.host) {
+		if e.Repo == spec.repo && e.Alias == spec.alias && (!isURL || e.Host == spec.host) {
 			return e, nil
 		}
 	}
@@ -660,17 +663,17 @@ func handleList(showURL bool, pkgList *packages.List, cfg *config.Config, g *glo
 			provider = "github" // empty provider means the default
 		}
 		if !showURL {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", e.Repo, provider, e.Version, e.BinaryName, e.BinDir)
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", e.Key(), provider, e.Version, e.BinaryName, e.BinDir)
 			continue
 		}
 		_, url, err := install.ResolveURL(trackedLookup(cfg, g, &e))
 		if err != nil {
-			log.Printf("list %s: resolve url: %v", e.Repo, err)
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", e.Repo, provider, e.Version, e.BinaryName, e.BinDir, "(error)")
+			log.Printf("list %s: resolve url: %v", e.Key(), err)
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", e.Key(), provider, e.Version, e.BinaryName, e.BinDir, "(error)")
 			code = mapError(err)
 			continue
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", e.Repo, provider, e.Version, e.BinaryName, e.BinDir, url)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", e.Key(), provider, e.Version, e.BinaryName, e.BinDir, url)
 	}
 	w.Flush()
 	return code
@@ -689,13 +692,13 @@ func handleCheck(pkgList *packages.List, cfg *config.Config, g *globals) int {
 	code := exitOK
 	for _, e := range pkgList.Packages {
 		if e.KeepVersion {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", e.Repo, e.Version, "-", "pinned")
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", e.Key(), e.Version, "-", "pinned")
 			continue
 		}
 		latest, _, err := install.ResolveURL(trackedLookup(cfg, g, &e))
 		if err != nil {
-			log.Printf("check %s: %v", e.Repo, err)
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", e.Repo, e.Version, "(error)", "error")
+			log.Printf("check %s: %v", e.Key(), err)
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", e.Key(), e.Version, "(error)", "error")
 			code = mapError(err)
 			continue
 		}
@@ -703,7 +706,7 @@ func handleCheck(pkgList *packages.List, cfg *config.Config, g *globals) int {
 		if latest != e.Version {
 			status = "update available"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", e.Repo, e.Version, latest, status)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", e.Key(), e.Version, latest, status)
 	}
 	w.Flush()
 	return code
@@ -717,13 +720,14 @@ func handleRemove(repos []string, pkgList *packages.List) int {
 	}
 
 	code := exitOK
-	for _, repo := range repos {
-		if !pkgList.Remove(repo) {
-			log.Printf("remove: %s is not tracked", repo)
+	for _, arg := range repos {
+		repo, alias := splitAlias(arg)
+		if !pkgList.Remove(repo, alias) {
+			log.Printf("remove: %s is not tracked", arg)
 			code = exitGeneral
 			continue
 		}
-		fmt.Printf("removed %s from tracking\n", repo)
+		fmt.Printf("removed %s from tracking\n", arg)
 	}
 
 	if err := pkgList.Save(); err != nil {
@@ -756,6 +760,7 @@ func handleURL(repos []string, flagProvider string, cfg *config.Config, g *globa
 
 		version, url, err := install.ResolveURL(install.Options{
 			Repo:      spec.repo,
+			Alias:     spec.alias,
 			Provider:  spec.provider,
 			Host:      spec.host,
 			UserAgent: cfg.UserAgent,
@@ -765,11 +770,11 @@ func handleURL(repos []string, flagProvider string, cfg *config.Config, g *globa
 			PreferZip: effectivePreferZip(cfg, nil),
 		})
 		if err != nil {
-			log.Printf("url %s: %v", spec.repo, err)
+			log.Printf("url %s: %v", spec.key(), err)
 			code = mapError(err)
 			continue
 		}
-		fmt.Printf("%s\t%s\t%s\n", spec.repo, version, url)
+		fmt.Printf("%s\t%s\t%s\n", spec.key(), version, url)
 	}
 	return code
 }
@@ -826,7 +831,7 @@ func handleShow(repos []string, flagProvider string, pkgList *packages.List, cfg
 		fmt.Printf("latest:   %s\n", release.TagName)
 
 		// An entry with the same repo path on a different host is not this package.
-		if entry := pkgList.Get(spec.repo); entry != nil && entry.Host == spec.host {
+		if entry := pkgList.Get(spec.repo, spec.alias); entry != nil && entry.Host == spec.host {
 			fmt.Printf("tracked: %s", entry.Version)
 			if entry.Version == release.TagName {
 				fmt.Print(" (up to date)")
@@ -877,6 +882,23 @@ type repoSpec struct {
 	repo     string // "owner/name" (GitLab: "group[/subgroup]/name")
 	provider string // "github" or "gitlab"
 	host     string // self-hosted GitLab host; empty for github.com and gitlab.com
+	alias    string // optional "repo:alias" suffix selecting one tool of a multi-tool repo
+}
+
+// key returns "repo" or "repo:alias", the form shown to the user.
+func (s repoSpec) key() string {
+	return packages.Key(s.repo, s.alias)
+}
+
+// splitAlias splits "owner/repo:alias" into its repo and alias. A colon only
+// counts after the last slash, so it never touches URLs (https://...) or
+// host:port parts.
+func splitAlias(arg string) (repo, alias string) {
+	i := strings.LastIndex(arg, ":")
+	if i < 0 || i < strings.LastIndex(arg, "/") {
+		return arg, ""
+	}
+	return arg[:i], arg[i+1:]
 }
 
 // parseRepoArg accepts either:
@@ -921,12 +943,16 @@ func parseRepoArg(arg, flagProvider string) (repoSpec, error) {
 		}
 		return spec, nil
 	}
-	// Plain "owner/repo" — use the flag-level provider.
+	// Plain "owner/repo[:alias]" — use the flag-level provider.
 	provider := flagProvider
 	if provider == "" {
 		provider = "github"
 	}
-	return repoSpec{repo: arg, provider: provider}, nil
+	repo, alias := splitAlias(arg)
+	if strings.Contains(arg, ":") && (alias == "" || strings.ContainsAny(alias, `/\ `)) {
+		return repoSpec{}, fmt.Errorf("invalid alias in %q: expected owner/repo:alias", arg)
+	}
+	return repoSpec{repo: repo, provider: provider, alias: alias}, nil
 }
 
 // mapError translates domain errors to exit codes.
@@ -991,6 +1017,8 @@ Repo argument formats:
   https://gitlab.com/group/repo[/...] GitLab (auto-detected from URL)
   https://<host>/group/repo           self-hosted GitLab (host must be in gitlab_hosts)
   owner/repo --provider gitlab        GitLab (explicit flag)
+  owner/repo:alias                    one tool of a multi-tool repo: assets whose name contains
+                                      "alias" are considered and the binary is named "alias"
   sysinternals/<tool> -p sysinternals Sysinternals zip, e.g. sysinternals/process-explorer
   agilebits/<product> -p agilebits    AgileBits zip, e.g. agilebits/CLI2 (1Password CLI)
   herdr/<app|core> -p herdr           Herdr manifest, e.g. herdr/app

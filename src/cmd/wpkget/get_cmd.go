@@ -68,7 +68,7 @@ func handleGet(repos []string, o getOptions, cfg *config.Config, zd *zipdown.Cli
 	var names []string
 	for _, arg := range repos {
 		if spec, err := parseRepoArg(arg, o.provider); err == nil {
-			names = append(names, spec.repo)
+			names = append(names, spec.key())
 		}
 	}
 	u := newUI(cfg, g, names, nil) // nil selects the classic output
@@ -97,6 +97,7 @@ func handleGet(repos []string, o getOptions, cfg *config.Config, zd *zipdown.Cli
 
 		opts := install.Options{
 			Repo:           spec.repo,
+			Alias:          spec.alias,
 			Provider:       spec.provider,
 			Host:           spec.host,
 			Tag:            o.tag,
@@ -122,12 +123,12 @@ func handleGet(repos []string, o getOptions, cfg *config.Config, zd *zipdown.Cli
 		}
 		result, err := install.Fetch(opts)
 		if err != nil {
-			fail(spec.repo, err, mapError(err))
+			fail(spec.key(), err, mapError(err))
 			continue
 		}
 
 		if u != nil {
-			u.Row(ui.Result{Repo: spec.repo, New: result.Version, Status: ui.Downloaded, Size: result.Size, Dur: result.Duration, DryRun: g.dryRun})
+			u.Row(ui.Result{Repo: spec.key(), New: result.Version, Status: ui.Downloaded, Size: result.Size, Dur: result.Duration, DryRun: g.dryRun})
 			if !g.dryRun {
 				u.Note(result.BinaryPath)
 			}

@@ -12,8 +12,12 @@ import (
 
 // Entry represents a single tracked package.
 type Entry struct {
-	Repo        string `yaml:"repo"`
-	Provider    string `yaml:"provider,omitempty"` // "github" (default) or "gitlab"
+	Repo string `yaml:"repo"`
+	// Alias distinguishes several tracked packages of one repo (a repo that
+	// ships more than one tool). It is also the default binary name and the
+	// default asset filter. Empty for the repo's main package.
+	Alias       string `yaml:"alias,omitempty"`
+	Provider   string `yaml:"provider,omitempty"` // "github" (default) or "gitlab"
 	Host        string `yaml:"host,omitempty"`     // self-hosted GitLab host (empty = gitlab.com)
 	Version     string `yaml:"version"`
 	BinaryName  string `yaml:"binary_name,omitempty"`  // optional custom name for the installed .exe
@@ -66,13 +70,28 @@ func Load(path string) (*List, error) {
 	return l, nil
 }
 
-// Upsert adds a new entry or updates the version of an existing one.
+// Key returns the identifier users type and see: "owner/repo" or, for an
+// aliased package, "owner/repo:alias".
+func (e Entry) Key() string {
+	return Key(e.Repo, e.Alias)
+}
+
+// Key joins a repo and an optional alias into the form "repo[:alias]".
+func Key(repo, alias string) string {
+	if alias == "" {
+		return repo
+	}
+	return repo + ":" + alias
+}
+
+// Upsert adds a new entry or updates the version of an existing one. An entry
+// is identified by repo and alias.
 // binaryName, binDir and match are stored only when non-empty; existing values are
 // preserved when the argument is empty (i.e. update does not clear them).
 // all is always stored as-is.
-func (l *List) Upsert(repo, provider, host, version, binaryName, binDir, match string, all bool) {
+func (l *List) Upsert(repo, alias, provider, host, version, binaryName, binDir, match string, all bool) {
 	for i, e := range l.Packages {
-		if e.Repo == repo {
+		if e.Repo == repo && e.Alias == alias {
 			l.Packages[i].Version = version
 			if provider != "" {
 				l.Packages[i].Provider = provider
@@ -93,13 +112,13 @@ func (l *List) Upsert(repo, provider, host, version, binaryName, binDir, match s
 			return
 		}
 	}
-	l.Packages = append(l.Packages, Entry{Repo: repo, Provider: provider, Host: host, Version: version, BinaryName: binaryName, BinDir: binDir, Match: match, All: all})
+	l.Packages = append(l.Packages, Entry{Repo: repo, Alias: alias, Provider: provider, Host: host, Version: version, BinaryName: binaryName, BinDir: binDir, Match: match, All: all})
 }
 
-// Remove deletes the entry for repo. Returns true if it was present.
-func (l *List) Remove(repo string) bool {
+// Remove deletes the entry for repo and alias. Returns true if it was present.
+func (l *List) Remove(repo, alias string) bool {
 	for i, e := range l.Packages {
-		if e.Repo == repo {
+		if e.Repo == repo && e.Alias == alias {
 			l.Packages = append(l.Packages[:i], l.Packages[i+1:]...)
 			return true
 		}
@@ -107,10 +126,10 @@ func (l *List) Remove(repo string) bool {
 	return false
 }
 
-// Get returns the entry for repo, or nil if not tracked.
-func (l *List) Get(repo string) *Entry {
+// Get returns the entry for repo and alias, or nil if not tracked.
+func (l *List) Get(repo, alias string) *Entry {
 	for i, e := range l.Packages {
-		if e.Repo == repo {
+		if e.Repo == repo && e.Alias == alias {
 			return &l.Packages[i]
 		}
 	}

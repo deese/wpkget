@@ -117,6 +117,19 @@ wpkget selects the release asset built for your operating system and architectur
 When a release offers both a `.zip` and another format (typically a bare `.exe`), the first one the provider lists is used. Set `prefer_zip: true` in the config to always take the `.zip` in that case; a package can override it with `prefer_zip: true|false` in `packages.yaml`. It also applies inside a `--match` pattern, but never widens it, and a release that only ships an `.exe` still gets the `.exe`. Check with `--verbose`, because a `.zip` that is not the tool itself (for example `tool_symbols.zip`) would also win over the `.exe` if it passes the OS and architecture filters; use `--match` or `prefer_zip: false` for that package.
 The binary is extracted (if compressed) and moved to `bin_dir`. The archive is deleted afterward.
 
+### Several tools in one repository
+
+When a release ships more than one tool (for example `docview` and `tdv`), append `:<alias>` to the repo. Each `repo:alias` is tracked, updated, checked and removed on its own, next to the plain `repo`.
+
+```
+wpkget install deese/docview          # the tool picked by the usual heuristics
+wpkget install deese/docview:tdv      # only assets whose name contains "tdv"
+wpkget update deese/docview:tdv
+wpkget remove deese/docview:tdv
+```
+
+Without `--match`, the alias keeps only the assets whose name contains it (case-insensitive); the usual OS, architecture and `.zip` rules then choose among them. The alias is also the default name of the installed binary (`tdv.exe`), unless `--name` is given. If no asset contains the alias the install fails with exit code 2 instead of falling back to another tool. An explicit `--match` replaces the alias filter, and is saved as for any other package. `:alias` applies to `install`, `get`, `update`, `remove`, `url` and `show`, and to list files; it does not apply to URL arguments.
+
 ### Download a release without installing it
 
 `get` is a one-off download: it resolves, downloads, verifies and extracts a release like `install` does, but leaves the result in the current directory. It never touches `bin_dir` or `packages.yaml`, so nothing becomes tracked or updatable.

@@ -22,13 +22,13 @@ func TestExcludeFromAllRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := got.Get("a/custom").ExcludeFromAll; e == nil || len(*e) != 2 || (*e)[0] != "*.md" {
+	if e := got.Get("a/custom", "").ExcludeFromAll; e == nil || len(*e) != 2 || (*e)[0] != "*.md" {
 		t.Errorf("custom list lost: %v", e)
 	}
-	if e := got.Get("a/none").ExcludeFromAll; e == nil || len(*e) != 0 {
+	if e := got.Get("a/none", "").ExcludeFromAll; e == nil || len(*e) != 0 {
 		t.Errorf("empty list must stay set and empty, got %v", e)
 	}
-	if e := got.Get("a/global").ExcludeFromAll; e != nil {
+	if e := got.Get("a/global", "").ExcludeFromAll; e != nil {
 		t.Errorf("absent list must stay nil, got %v", *e)
 	}
 }

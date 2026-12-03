@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/deese/wpkget/src/internal/agilebits"
-	"github.com/deese/wpkget/src/internal/asset"
 	"github.com/deese/wpkget/src/internal/github"
 	"github.com/deese/wpkget/src/internal/gitlab"
 	"github.com/deese/wpkget/src/internal/herdr"
@@ -73,7 +72,7 @@ func pickAsset(opts Options, release *github.Release) (*github.Asset, error) {
 	if opts.Verbose {
 		log.Printf("release: %s %s (%s)", opts.Repo, release.TagName, sourceLabel(opts.Provider, opts.Host))
 	}
-	chosen, err := asset.Select(release.Assets, repoBaseName(opts.Repo), opts.Match, opts.PreferZip, opts.Verbose)
+	chosen, err := selectAsset(opts, release.Assets)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +117,7 @@ func Fetch(opts Options) (*Result, error) {
 		return nil, err
 	}
 
-	repoName := repoBaseName(opts.Repo)
+	repoName := toolName(opts)
 	outDir := opts.BinDir
 	if outDir == "" {
 		outDir = "."
