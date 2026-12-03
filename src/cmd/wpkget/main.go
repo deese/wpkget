@@ -948,7 +948,7 @@ func pkgListFile(cfgPath string) string {
 
 func usage() {
 	fmt.Fprintf(os.Stderr, "wpkget %s\n", version)
-	fmt.Fprint(os.Stderr, `
+	fmt.Fprint(os.Stderr, strings.ReplaceAll(`
 Usage: wpkget [flags] <command> [args]
 
 Commands:
@@ -996,7 +996,7 @@ Repo argument formats:
   herdr/<app|core> -p herdr           Herdr manifest, e.g. herdr/app
 
 Flags (accepted anywhere on the command line):
-  --config    <path>   config file (default: %APPDATA%\wpkget\config.yaml)
+  --config    <path>   config file (default: {{CONFIG_PATH}})
   --bin-dir   <path>   destination directory (overrides config)
   --user-agent <ua>    User-Agent header for HTTP requests (overrides config)
   --dry-run            show what would be done without installing
@@ -1013,5 +1013,15 @@ Exit codes:
   1  general error
   2  no suitable asset found
   3  network or API error
-`)
+`, "{{CONFIG_PATH}}", defaultConfigPath()))
+}
+
+// defaultConfigPath returns the platform-specific default config file path
+// shown in the usage text.
+func defaultConfigPath() string {
+	dir := config.DefaultDir()
+	if dir == "" {
+		return "<user config dir>/wpkget/config.yaml"
+	}
+	return filepath.Join(dir, "config.yaml")
 }
