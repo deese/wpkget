@@ -363,6 +363,23 @@ Show the latest available version for each tracked package without downloading a
 wpkget check
 ```
 
+### Export the tracked packages
+
+`export` writes the tracked packages as a list file, the format read by `install -r`, so a setup can be moved to another machine.
+
+```
+wpkget export [-o <file>]
+```
+
+Without `-o` the list goes to stdout; with `-o` the file must not exist yet. On the other machine:
+
+```
+wpkget export -o tools.txt
+wpkget install -r tools.txt
+```
+
+The list carries the repo (`repo:alias` included), the provider, `--name`, `--match` and `--all`. Versions are not exported: the new machine installs the latest release, subject to `min_release_age`. Self-hosted GitLab packages are written as URLs, so the new machine needs the same `gitlab_hosts` in its `config.yaml`; a package with both an alias and a self-hosted host is skipped. Settings a list line cannot express (`bin_dir`, `keep_version`, `prefer_zip`, `exclude_from_all` and the per-package `min_release_age`) are dropped, with one warning per package on stderr.
+
 ### List tracked packages
 
 ```

@@ -241,6 +241,8 @@ func main() {
 		os.Exit(runList(rest))
 	case "remove":
 		os.Exit(runRemove(rest))
+	case "export":
+		os.Exit(runExport(rest))
 	case "url":
 		os.Exit(runURL(rest))
 	case "get":
@@ -999,6 +1001,8 @@ Commands:
   list    [-v]                 list tracked packages and their versions
                                -v: include resolved download URL
   check                        show latest available version for each tracked package
+  export  [-o <file>]          print the tracked packages as a list file for "install -r"
+                               (stdout by default; -o never overwrites an existing file)
   remove  <user/repo> [...]    remove packages from tracking (binary not deleted)
   url     <user/repo> [...]    print the download URL without installing
            [--provider/-p <p>] source provider: github (default), gitlab, sysinternals, agilebits or herdr
