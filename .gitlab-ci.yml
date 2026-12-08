@@ -1,5 +1,7 @@
 stages:
   - build
+  - sign
+  - package
   - release
 
 # Run only on tags (mirrored from GitHub)
@@ -7,16 +9,29 @@ workflow:
   rules:
     - if: $CI_COMMIT_TAG =~ /^v/
 
+# The sign job lives in a private project so that nothing about the signing
+# setup is published through the GitHub mirror. The project path and ref come
+# from CI/CD variables of this GitLab project (not from this file). The job
+# signs the listed files in place and passes the whole dist/ directory on.
+include:
+  - project: $SIGN_CI_PROJECT
+    ref: $SIGN_CI_REF
+    file: /sign.yml
+    inputs:
+      files: "dist/wpkget_windows_*.exe"
+      display_name: "wpkget"
+
 variables:
   PACKAGE_NAME: wpkget
   PACKAGE_URL: ${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/${PACKAGE_NAME}/${CI_COMMIT_TAG}
   TARGETS: "windows/amd64 windows/arm64 windows/386 linux/amd64 linux/arm64 linux/386 darwin/amd64 darwin/arm64"
 
+# Compile only. Archives and checksums are made after signing, so they contain
+# the signed binaries.
 build:
   stage: build
   image: golang:1.22
   script:
-    - apt-get update -qq && apt-get install -y -qq zip
     - mkdir -p dist
     - |
       for target in ${TARGETS}; do
@@ -28,13 +43,25 @@ build:
         CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" \
           go build -ldflags="-s -w -X main.version=${CI_COMMIT_TAG}" \
           -o "dist/${binary}" ./src/cmd/wpkget/
-        if [ "${goos}" = "windows" ]; then
-          (cd dist && zip -q "wpkget_${goos}_${goarch}.zip" "${binary}")
-        else
-          tar -C dist -czf "dist/wpkget_${goos}_${goarch}.tar.gz" "${binary}"
-        fi
       done
+  artifacts:
+    paths:
+      - dist/
+
+package:
+  stage: package
+  image: golang:1.22
+  needs: ["sign"]
+  script:
+    - apt-get update -qq && apt-get install -y -qq zip
     - cd dist
+    - |
+      for binary in wpkget_*; do
+        case "${binary}" in
+          *.exe) (zip -q "${binary%.exe}.zip" "${binary}") ;;
+          *) tar -czf "${binary}.tar.gz" "${binary}" ;;
+        esac
+      done
     - sha256sum wpkget_* > SHA256SUMS
     # Release description: SHA-256 hashes rendered as a code block
     - |
@@ -58,7 +85,7 @@ build:
 release:
   stage: release
   image: registry.gitlab.com/gitlab-org/release-cli:latest
-  needs: ["build"]
+  needs: ["package"]
   script:
     - echo "Creating release ${CI_COMMIT_TAG}"
   release:
